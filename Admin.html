@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><base target="_top"><meta charset="utf-8"><?!= include('Style') ?></head>
+<body>
+<div class="orb o1"></div><div class="orb o2"></div>
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <div id="login" style="max-width:420px;margin:12vh auto 0">
+    <form class="glass pad rv" id="fLogin">
+      <span class="tag">Area Admin</span>
+      <h1 class="grad" style="font-size:30px;margin:14px 0 6px">Masuk Dashboard</h1>
+      <p class="mut small">Hanya email admin yang terdaftar.</p>
+      <label>Email</label><input name="email" type="email" required autocomplete="username">
+      <label>Password</label><input name="pw" type="password" required autocomplete="current-password">
+      <button class="btn" id="btnLogin" style="width:100%;margin-top:20px">Masuk</button>
+    </form>
+  </div>
+
+  <!-- APP -->
+  <div id="app" class="hide">
+    <div class="glass pad row" style="justify-content:space-between;margin-bottom:16px">
+      <div><b style="font-size:18px">Dashboard Admin UMKM</b><div class="mut small" id="who"></div></div>
+      <div class="row"><button class="btn ghost sm" id="btnRef">Muat Ulang</button><button class="btn no sm" id="btnOut">Keluar</button></div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="t1">Pendaftaran</button>
+      <button class="tab" data-t="t2">Event & Pembayaran</button>
+      <button class="tab" data-t="t3">Stand</button>
+      <button class="tab" data-t="t4">Riwayat</button>
+    </div>
+
+    <div id="t1" class="pane">
+      <div class="grid g3" id="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:16px"></div>
+      <div class="glass pad">
+        <div class="row" style="margin-bottom:14px">
+          <input id="q" placeholder="Cari nama / kode / email" style="max-width:280px">
+          <select id="fs" style="max-width:260px"><option value="">Semua status</option>
+            <option>Menunggu Verifikasi Pembayaran</option><option>Menunggu Keputusan Admin</option><option>Pembayaran Ditolak</option><option>Disetujui</option><option>Ditolak</option></select>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Kode</th><th>UMKM</th><th>Pemilik</th><th>Status</th><th>Stand</th><th>Waktu</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="t2" class="pane hide"><form class="glass pad" id="fEvt"><h2>Informasi Event & Rekening</h2><div class="grid g2" id="evFields"></div>
+      <button class="btn" id="btnEvt" style="margin-top:18px">Simpan Perubahan</button></form></div>
+
+    <div id="t3" class="pane hide"><div class="glass pad"><h2>Nomor Stand Terpakai</h2><div class="scroll"><table class="tbl"><thead><tr><th>Stand</th><th>UMKM</th><th>Kode</th><th>Waktu</th></tr></thead><tbody id="tbStand"></tbody></table></div></div></div>
+
+    <div id="t4" class="pane hide"><div class="glass pad"><h2>Riwayat Aktivitas (200 terakhir)</h2><div class="scroll"><table class="tbl"><thead><tr><th>Waktu</th><th>Pelaku</th><th>Kode</th><th>Aksi</th><th>Detail</th></tr></thead><tbody id="tbLog"></tbody></table></div></div></div>
+  </div>
+</div>
+
+<div id="modal" class="modal hide"><div class="glass pad" id="mBody"></div></div>
+
+<?!= include('Common') ?>
+<script>
+var TOKEN=sessionStorage.getItem('tok')||'', REGS=[];
+var EVF=[['nama','Nama Event'],['tanggal','Tanggal'],['jam','Jam'],['lokasi','Lokasi'],['deskripsi','Deskripsi Event','t'],['rundown','Rundown (satu baris per agenda)','t'],['persiapan','Persiapan Stand (satu baris per poin)','t'],['peraturan','Peraturan (satu baris per poin)','t'],['biaya','Biaya (angka, Rp)'],['bank','Nama Bank / E-Wallet'],['norek','Nomor Rekening'],['atasnama','Atas Nama'],['catatanBayar','Catatan Pembayaran','t'],['fasilitas','Pilihan Fasilitas (pisahkan koma)'],['kontak','Kontak Panitia']];
+
+function view(on){ $('#login').classList.toggle('hide',on==='app'); $('#app').classList.toggle('hide',on!=='app'); }
+async function adm(fn){ var a=[].slice.call(arguments,1); try{ return await call.apply(null,[fn,TOKEN].concat(a)); }catch(e){ if(e.message==='SESSION'){ out(true); toast('Sesi berakhir, silakan login ulang.','err'); } throw e; } }
+function out(silent){ if(!silent&&TOKEN) call('api_logout',TOKEN).catch(function(){}); TOKEN=''; sessionStorage.removeItem('tok'); closeM(); view('login'); }
+
+$('#fLogin').addEventListener('submit',async function(ev){
+  ev.preventDefault(); var b=$('#btnLogin'); busy(b,true,'Masuk...');
+  try{ var r=await call('api_login',ev.target.elements.email.value,ev.target.elements.pw.value); TOKEN=r.token; sessionStorage.setItem('tok',TOKEN); $('#who').textContent='Masuk sebagai '+r.nama; ev.target.reset(); start(); }
+  catch(e){ toast(e.message,'err'); }
+  busy(b,false);
+});
+$('#btnOut').onclick=function(){out();};
+$('#btnRef').onclick=function(){ load(); };
+$('#tabs').addEventListener('click',function(e){
+  var t=e.target.dataset.t; if(!t) return;
+  [].forEach.call(document.querySelectorAll('.tab'),function(x){x.classList.toggle('on',x===e.target);});
+  [].forEach.call(document.querySelectorAll('.pane'),function(x){x.classList.toggle('hide',x.id!==t);});
+  if(t==='t2') loadEvt(); if(t==='t3') loadStand(); if(t==='t4') loadLog();
+});
+
+function start(){ view('app'); load(); }
+async function load(){
+  try{
+    var d=await adm('api_list'); REGS=d.items; var s=d.stats;
+    $('#stats').innerHTML=[['Total',s.total],['Verifikasi Bayar',s.bayar],['Tunggu Keputusan',s.putus],['Disetujui',s.ok],['Ditolak',s.no]].map(function(x){return '<div class="glass stat lift"><span class="mut small">'+x[0]+'</span><b>'+x[1]+'</b></div>';}).join('');
+    renderTb();
+  }catch(e){ toast(e.message,'err'); }
+}
+function renderTb(){
+  var q=$('#q').value.toLowerCase(), fs=$('#fs').value;
+  var rows=REGS.filter(function(r){ return (!fs||r['Status Pendaftaran']===fs) && (!q||(r.ID+r['Nama UMKM']+r['Nama Pemilik']+r.Email).toLowerCase().indexOf(q)>-1); });
+  $('#tb').innerHTML=rows.map(function(r){
+    return '<tr class="r"><td>'+esc(r.ID)+'</td><td><b>'+esc(r['Nama UMKM'])+'</b></td><td>'+esc(r['Nama Pemilik'])+'</td><td><span class="badge '+badgeCls(r['Status Pendaftaran'])+'">'+esc(r['Status Pendaftaran'])+'</span></td><td>'+esc(r['Nomor Stand']||'-')+'</td><td class="mut small">'+esc(r.Waktu)+'</td><td><button class="btn sm" data-id="'+esc(r.ID)+'">Detail</button></td></tr>';
+  }).join('')||'<tr><td colspan="7" class="mut">Belum ada data.</td></tr>';
+}
+$('#q').oninput=renderTb; $('#fs').onchange=renderTb;
+$('#tb').addEventListener('click',function(e){ var id=e.target.dataset.id; if(id) openM(id); });
+
+function closeM(){ $('#modal').classList.add('hide'); }
+$('#modal').addEventListener('click',function(e){ if(e.target===this) closeM(); });
+
+async function openM(id){
+  var r=REGS.filter(function(x){return x.ID===id;})[0]; if(!r) return;
+  $('#modal').classList.remove('hide'); $('#mBody').innerHTML='<span class="spin"></span>Memuat...';
+  try{
+    var d=await adm('api_detail',id), st=r['Status Pendaftaran'];
+    var kv=[['Kode',r.ID],['Waktu daftar',r.Waktu],['Nama pemilik',r['Nama Pemilik']],['Nama UMKM',r['Nama UMKM']],['Jenis usaha',r['Jenis Usaha']],['Deskripsi',r.Deskripsi],['Penanggung jawab',r['Penanggung Jawab']],['WhatsApp',r.WhatsApp],['Email',r.Email],['Fasilitas',r.Fasilitas||'-'],['Status',st],['Nomor stand',r['Nomor Stand']||'-'],['Catatan admin',r['Catatan Admin']||'-']];
+    var h='<div class="row" style="justify-content:space-between"><h2 style="margin:0">'+esc(r['Nama UMKM'])+'</h2><button class="btn ghost sm" id="mClose">Tutup</button></div>'+
+      '<div class="kv" style="margin-top:14px">'+kv.map(function(x){return '<b>'+x[0]+'</b><span>'+esc(x[1])+'</span>';}).join('')+'</div>'+
+      '<h2 style="margin-top:20px;font-size:18px">Bukti Pembayaran</h2>'+
+      (d.pays.map(function(p){return '<div style="margin-bottom:12px"><div class="row"><span class="badge '+(p.status==='Diterima'?'b-ok':p.status==='Ditolak'?'b-no':'b-wait')+'">'+esc(p.status)+'</span><span class="mut small">'+esc(p.waktu)+'</span><button class="btn ghost sm" data-pay="'+esc(p.id)+'">Lihat Bukti</button></div>'+(p.alasan?'<div class="small mut">Alasan: '+esc(p.alasan)+' ('+esc(p.oleh)+')</div>':'')+'<div class="proof" id="pf-'+esc(p.id)+'"></div></div>';}).join('')||'<span class="mut">Tidak ada bukti.</span>');
+    if(st==='Menunggu Verifikasi Pembayaran'){
+      h+='<h2 style="margin-top:20px;font-size:18px">Verifikasi Pembayaran</h2><label>Alasan (wajib jika ditolak)</label><textarea id="aReason"></textarea><div class="row" style="margin-top:12px"><button class="btn ok" id="aPayOk">Terima Pembayaran</button><button class="btn no" id="aPayNo">Tolak Pembayaran</button></div>';
+    } else if(st==='Menunggu Keputusan Admin'){
+      h+='<h2 style="margin-top:20px;font-size:18px">Keputusan Pendaftaran</h2><label>Nomor Stand (wajib jika disetujui)</label><input id="aStand" maxlength="10" placeholder="contoh: A-01"><label>Catatan / Alasan (wajib jika ditolak)</label><textarea id="aReason"></textarea><div class="row" style="margin-top:12px"><button class="btn ok" id="aOk">Setujui UMKM</button><button class="btn no" id="aNo">Tolak UMKM</button></div>';
+    }
+    $('#mBody').innerHTML=h;
+    $('#mClose').onclick=closeM;
+    [].forEach.call(document.querySelectorAll('[data-pay]'),function(b){ b.onclick=function(){ showProof(b.dataset.pay,b); }; });
+    var act=function(btn,fn){ btn.onclick=async function(){ var b=this; busy(b,true); try{ await fn(); toast('Berhasil disimpan. Email terkirim ke UMKM.','ok'); closeM(); load(); }catch(e){ toast(e.message,'err'); busy(b,false); } }; };
+    var rs=function(){return $('#aReason').value;};
+    if($('#aPayOk')){ act($('#aPayOk'),function(){return adm('api_verify',id,true,rs());}); act($('#aPayNo'),function(){return adm('api_verify',id,false,rs());}); }
+    if($('#aOk')){ act($('#aOk'),function(){return adm('api_decide',id,true,$('#aStand').value,rs());}); act($('#aNo'),function(){return adm('api_decide',id,false,'',rs());}); }
+  }catch(e){ closeM(); toast(e.message,'err'); }
+}
+async function showProof(pid,btn){
+  var box=$('#pf-'+pid); busy(btn,true,'Memuat...');
+  try{
+    var p=await adm('api_proof',pid);
+    if(p.mime==='application/pdf'){
+      var bin=atob(p.data), arr=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+      var url=URL.createObjectURL(new Blob([arr],{type:'application/pdf'}));
+      box.innerHTML='<a class="btn sm" style="display:inline-block;margin-top:8px;text-decoration:none" href="'+url+'" target="_blank">Buka PDF</a>';
+    } else { box.innerHTML='<img alt="Bukti pembayaran" src="data:'+esc(p.mime)+';base64,'+p.data+'">'; }
+  }catch(e){ toast(e.message,'err'); }
+  busy(btn,false);
+}
+
+async function loadEvt(){
+  try{
+    var e=await adm('api_getEvent');
+    $('#evFields').innerHTML=EVF.map(function(f){ return '<div'+(f[2]?' style="grid-column:1/-1"':'')+'><label>'+f[1]+'</label>'+(f[2]?'<textarea data-k="'+f[0]+'">':'<input data-k="'+f[0]+'" value="'+esc(e[f[0]])+'">')+(f[2]?esc(e[f[0]])+'</textarea>':'')+'</div>'; }).join('');
+  }catch(x){ toast(x.message,'err'); }
+}
+$('#fEvt').addEventListener('submit',async function(ev){
+  ev.preventDefault(); var o={}; [].forEach.call(document.querySelectorAll('#evFields [data-k]'),function(el){o[el.dataset.k]=el.value;});
+  var b=$('#btnEvt'); busy(b,true,'Menyimpan...');
+  try{ await adm('api_saveEvent',o); toast('Informasi event tersimpan.','ok'); }catch(e){ toast(e.message,'err'); }
+  busy(b,false);
+});
+async function loadStand(){
+  try{ var s=await adm('api_stands'); $('#tbStand').innerHTML=s.map(function(x){return '<tr class="r"><td><b>'+esc(x.stand)+'</b></td><td>'+esc(x.umkm)+'</td><td>'+esc(x.id)+'</td><td class="mut small">'+esc(x.waktu)+'</td></tr>';}).join('')||'<tr><td colspan="4" class="mut">Belum ada stand ditetapkan.</td></tr>'; }catch(e){ toast(e.message,'err'); }
+}
+async function loadLog(){
+  try{ var s=await adm('api_logs'); $('#tbLog').innerHTML=s.map(function(x){return '<tr class="r"><td class="mut small">'+esc(x.waktu)+'</td><td>'+esc(x.pelaku)+'</td><td>'+esc(x.id)+'</td><td>'+esc(x.aksi)+'</td><td>'+esc(x.detail)+'</td></tr>';}).join('')||'<tr><td colspan="5" class="mut">Belum ada riwayat.</td></tr>'; }catch(e){ toast(e.message,'err'); }
+}
+
+if(TOKEN){ start(); } else { view('login'); }
+</script>
+</body></html>
