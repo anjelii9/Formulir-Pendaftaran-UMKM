@@ -433,7 +433,7 @@ Simpan screenshot hasil pengujian pada folder `dokumentasi/misi-2/`.
 
 **4. Pengujian formulir berhasil**
 
-![Form berhasil](dokumentasi/misi-2/form-berhasil.png)
+<img width="962" height="852" alt="image" src="https://github.com/user-attachments/assets/dc034d3e-0513-495e-af0b-cfb4374931a5" />
 
 
 
